@@ -1,0 +1,134 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PlaylistIntent {
+  ACCOMPANY
+  TRANSFORM
+}
+
+enum FeedbackRating {
+  MATCHED
+  NOT_MATCHED
+}
+
+enum CatalogStatus {
+  CANDIDATE
+  NEEDS_REVIEW
+  READY
+  REJECTED
+}
+
+model Song {
+  id              String  @id @default(uuid()) @db.Uuid
+  sourceTrackId   String? @unique
+  title           String
+  artist          String
+  album           String?
+  durationSeconds Int?
+  releaseYear     Int?
+
+  energy       Float?
+  valence      Float?
+  tempoBpm     Float?
+  acousticness Float?
+
+  moodTags  String[] @default([])
+  genreTags String[] @default([])
+  language  String?
+
+  youtubeVideoId  String? @unique
+  youtubeUrl      String?
+  youtubeVerified Boolean @default(false)
+
+  sourceName    String?
+  sourceUrl     String?
+  sourceLicense String?
+  attribution   String?
+
+  featureMethod     String?
+  featureConfidence Float?
+
+  catalogStatus CatalogStatus @default(CANDIDATE)
+
+  playlistItems PlaylistItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([artist])
+  @@index([energy, valence])
+  @@index([tempoBpm])
+  @@index([catalogStatus])
+}
+
+model MoodSession {
+  id String @id @default(uuid()) @db.Uuid
+
+  currentEmotion String
+  targetState    String
+  intent         PlaylistIntent
+
+  valenceCurrent Float
+  arousalCurrent Float
+  valenceTarget  Float
+  arousalTarget  Float
+
+  moodTags      String[] @default([])
+  languageNotes String?
+  riskFlag      Boolean  @default(false)
+
+  playlists Playlist[]
+
+  createdAt DateTime @default(now())
+}
+
+model Playlist {
+  id            String @id @default(uuid()) @db.Uuid
+  moodSessionId String @db.Uuid
+
+  title       String
+  description String?
+
+  moodSession MoodSession @relation(fields: [moodSessionId], references: [id], onDelete: Cascade)
+
+  items    PlaylistItem[]
+  feedback Feedback[]
+
+  createdAt DateTime @default(now())
+
+  @@index([moodSessionId])
+}
+
+model PlaylistItem {
+  id         String @id @default(uuid()) @db.Uuid
+  playlistId String @db.Uuid
+  songId     String @db.Uuid
+
+  position    Int
+  explanation String?
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  song     Song     @relation(fields: [songId], references: [id])
+
+  @@unique([playlistId, position])
+  @@index([songId])
+}
+
+model Feedback {
+  id         String         @id @default(uuid()) @db.Uuid
+  playlistId String         @db.Uuid
+  rating     FeedbackRating
+  comment    String?
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([playlistId])
+}

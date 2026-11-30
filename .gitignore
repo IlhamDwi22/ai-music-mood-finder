@@ -22,7 +22,14 @@
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
+
+# IDE & editor
+.idea/
+.vscode/
+*.swp
+*.swo
 
 # debug
 npm-debug.log*
@@ -30,8 +37,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (keep .env.example for reference)
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +48,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# prisma generated client
+/app/generated/prisma
+/src/generated/prisma
+
+# AI editor & agent skills
+/.agents/
+/.claude/
+/.windsurf/
+/.cursor/
+/skills-lock.json
