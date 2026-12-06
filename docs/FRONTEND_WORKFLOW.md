@@ -87,21 +87,54 @@ Seluruh komponen wajib menggunakan token Tailwind v4 yang sudah terdaftar di `sr
 ## 5. Alur Kerja Git & Checklist Sebelum Pull Request
 
 1. **Membuat branch fitur:**
-   Pastikan `feat/frontend-init` sudah di-merge ke `main` (atau ikuti branch dasar yang disepakati tim), lalu buat branch per fitur:
+   Pastikan branch `feat/frontend-init` sudah menggunakan versi terbaru, kemudian buat branch untuk setiap fitur yang dikerjakan.
+
    ```bash
-   git checkout main
-   git pull origin main
+   git checkout feat/frontend-init
+   git pull origin feat/frontend-init
    git checkout -b feat/fe-nama-fitur
    ```
+
    Contoh: `feat/fe-mood-processing`, `feat/fe-playlist-result`, `feat/fe-youtube-player`.
 
 2. **Keamanan:**
-   - **Dilarang** commit file `.env` atau menaruh API key/secret di kode klien (`NEXT_PUBLIC_*` hanya untuk URL aplikasi publik).
+   - Dilarang melakukan commit file `.env` atau menyimpan API key/secret di kode klien.
+   - `NEXT_PUBLIC_*` hanya boleh digunakan untuk informasi yang memang aman dipublikasikan, bukan untuk menyimpan secret atau API key privat.
 
-3. **Checklist wajib sebelum membuat Pull Request (PR):**
+3. **Checklist wajib setelah menyelesaikan fitur:**
+   Sebelum melaporkan bahwa pekerjaan sudah selesai, setiap anggota tim frontend wajib memastikan seluruh pemeriksaan berikut berhasil tanpa error:
+
    ```bash
    npx tsc --noEmit
    npm run lint
    npm run build
    ```
-   Semua pemeriksaan di atas harus lolos tanpa error.
+
+   Ketiga pemeriksaan tersebut wajib lolos sebelum pekerjaan dinyatakan selesai.
+
+4. **Pelaporan pekerjaan melalui WhatsApp:**
+   Setelah fitur selesai dan seluruh pemeriksaan berhasil, setiap anggota tim wajib melaporkan pekerjaan melalui grup WhatsApp tim dengan menyertakan:
+
+   - Nama fitur yang telah diselesaikan.
+   - Nama branch yang digunakan.
+   - Konfirmasi bahwa `tsc --noEmit`, `lint`, dan `build` berhasil dijalankan tanpa error.
+
+   Contoh format laporan:
+
+   ```text
+   [Frontend Update]
+
+   Fitur: Mood Processing
+   Status: Selesai
+
+   Branch: feat/fe-mood-processing
+
+   Checklist:
+   - [x] TypeScript (tsc --noEmit)
+   - [x] Lint
+   - [x] Build
+
+   Semua pemeriksaan berhasil tanpa error.
+   ```
+
+   **Catatan:** Jangan melaporkan pekerjaan sebagai selesai sebelum ketiga pemeriksaan tersebut berhasil. Branch yang sudah dilaporkan akan menjadi acuan untuk proses review dan integrasi selanjutnya.
