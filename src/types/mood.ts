@@ -83,3 +83,24 @@ export interface GeneratedPlaylistDTO {
     tracks: PlaylistTrackDTO[];
     createdAt: string;
 }
+
+/**
+ * Response POST playlist. Field playlistId/riskFlag stays at the root to match
+ * the frontend's existing generate hook while keeping all shared DTO fields.
+ */
+export interface GeneratedPlaylistResponseDTO extends GeneratedPlaylistDTO {
+    riskFlag: boolean;
+    safetyNotice: SafetyNoticePayload | null;
+}
+
+/** Risk guardrail response: no playlist or tracks are created for severe distress. */
+export interface PlaylistSafetyResponseDTO {
+    playlistId: null;
+    riskFlag: true;
+    mood: MoodAnalysisResult;
+    safetyNotice: SafetyNoticePayload;
+}
+
+export type PlaylistGenerationResponseDTO =
+    | GeneratedPlaylistResponseDTO
+    | PlaylistSafetyResponseDTO;

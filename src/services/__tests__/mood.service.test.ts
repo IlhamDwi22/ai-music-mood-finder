@@ -12,7 +12,7 @@ import {
 import { analyzeMood } from "@/services/mood.service";
 
 function createMockGeminiClient(
-    handler: Parameters<typeof vi.fn>[0]
+    handler: (params: Parameters<GeminiClientLike["models"]["generateContent"]>[0]) => Promise<{ text?: string }>
 ): GeminiClientLike {
     return {
         models: {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getEligibleSongs } from "@/services/catalog.service";
+import { logOperationalEvent } from "@/lib/logger";
 
 const SongsQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(200).optional().default(50),
@@ -51,8 +52,11 @@ export async function GET(request: NextRequest) {
             },
             { status: 200 }
         );
-    } catch (err) {
-        console.error("[GET /api/songs] Internal error:", err instanceof Error ? err.message : "Unknown");
+    } catch {
+        logOperationalEvent("error", "catalog_fetch_failed", {
+            route: "/api/songs",
+            category: "CATALOG_FETCH_ERROR",
+        });
         return NextResponse.json(
             {
                 error: {

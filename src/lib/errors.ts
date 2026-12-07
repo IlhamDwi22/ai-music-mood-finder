@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { logOperationalEvent } from "@/lib/logger";
 import type {
     ApiErrorCode,
     ApiErrorDetail,
@@ -207,15 +208,19 @@ export function handleApiError(
     const mapped = mapErrorToApiResponse(error);
 
     if (mapped.status >= 500) {
-        const rawMsg =
-            error instanceof Error ? error.message : "Unknown non-error thrown";
-        console.error(
-            `[${context}] status=${mapped.status} code=${mapped.body.error.code} msg=${redactSecrets(rawMsg)}`
-        );
+        logOperationalEvent("error", "api_error", {
+            route: context,
+            status: mapped.status,
+            code: mapped.body.error.code,
+            retryable: mapped.body.error.retryable,
+        });
     } else {
-        console.warn(
-            `[${context}] status=${mapped.status} code=${mapped.body.error.code}`
-        );
+        logOperationalEvent("warn", "api_error", {
+            route: context,
+            status: mapped.status,
+            code: mapped.body.error.code,
+            retryable: mapped.body.error.retryable,
+        });
     }
 
     return NextResponse.json(mapped.body, {

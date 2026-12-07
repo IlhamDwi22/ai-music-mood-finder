@@ -5,6 +5,7 @@ import {
     toVersionedMoodAnalysis,
 } from "@/lib/mood-analysis-schema";
 import { AppError } from "@/lib/errors";
+import { logOperationalEvent } from "@/lib/logger";
 import {
     generateStructuredJson,
     type GeminiClientLike,
@@ -263,9 +264,10 @@ export async function analyzeMood(
         const fallbackReason =
             error instanceof AppError ? error.code : "UPSTREAM_AI_UNAVAILABLE";
 
-        console.warn(
-            `[mood.service] beralih ke fallback deterministik. reason=${fallbackReason}`
-        );
+        logOperationalEvent("warn", "mood_analysis_fallback", {
+            category: fallbackReason,
+            fallback: true,
+        });
 
         const fallbackAnalysis = buildFallbackMoodAnalysis(sanitizedText);
         return {
