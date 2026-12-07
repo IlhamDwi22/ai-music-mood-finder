@@ -12,11 +12,11 @@ import {
 import { analyzeMood } from "@/services/mood.service";
 
 function createMockGeminiClient(
-    handler: Parameters<typeof vi.fn>[0]
+    handler: GeminiClientLike["models"]["generateContent"]
 ): GeminiClientLike {
     return {
         models: {
-            generateContent: vi.fn(handler),
+            generateContent: vi.fn<GeminiClientLike["models"]["generateContent"]>(handler),
         },
     };
 }
