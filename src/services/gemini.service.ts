@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { AppError, redactSecrets } from "@/lib/errors";
+import type { MoodAnalysisResult, MusicFeatureTarget } from "@/types/mood";
 
 export const DEFAULT_GEMINI_MODEL =
     process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
@@ -219,4 +220,288 @@ export async function generateStructuredJson<TSchema extends z.ZodTypeAny>(
         "Layanan analisis AI sedang sibuk atau belum merespons dengan benar. Silakan coba lagi.",
         lastError
     );
+}
+
+// ============================================================================
+// TAHAP 5 PIPELINE — GROUNDED PLAYLIST EXPLANATION & NAMING
+// ============================================================================
+
+export interface PlaylistExplanationTrackContext {
+    songId: string;
+    title: string;
+    artist: string;
+    album: string | null;
+    moodTags: string[];
+    genreTags: string[];
+    energy: number;
+    valence: number;
+    tempoBpm: number;
+    acousticness: number;
+}
+
+export interface PlaylistExplanationInput {
+    mood: MoodAnalysisResult;
+    musicTarget: MusicFeatureTarget;
+    tracks: PlaylistExplanationTrackContext[];
+}
+
+export const PlaylistExplanationSchema = z.object({
+    title: z
+        .string()
+        .trim()
+        .min(3)
+        .max(80)
+        .describe("Judul playlist singkat dan natural dalam Bahasa Indonesia (2-6 kata)"),
+    description: z
+        .string()
+        .trim()
+        .min(10)
+        .max(260)
+        .describe("1-2 kalimat deskripsi singkat yang merangkum nuansa playlist sesuai mood pengguna"),
+    trackExplanations: z
+        .array(
+            z.object({
+                songId: z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .describe("Persis sama dengan songId lagu dari data katalog yang diberikan"),
+                explanation: z
+                    .string()
+                    .trim()
+                    .min(10)
+                    .max(220)
+                    .describe("1 kalimat alasan mengapa lagu ini selaras dengan mood dan nuansa target"),
+            })
+        )
+        .min(1)
+        .max(20),
+});
+
+export type PlaylistExplanationRaw = z.infer<typeof PlaylistExplanationSchema>;
+
+export interface PlaylistExplanationResult {
+    title: string;
+    description: string;
+    explanationsBySongId: Record<string, string>;
+    source: "gemini" | "fallback";
+    attempts: number;
+    latencyMs: number;
+    droppedHallucinatedCount: number;
+    fallbackReason?: string;
+}
+
+export interface PlaylistExplanationOptions {
+    client?: GeminiClientLike;
+    allowFallback?: boolean;
+    timeoutMs?: number;
+    model?: string;
+}
+
+export const PLAYLIST_EXPLANATION_SYSTEM_INSTRUCTION = `
+Kamu adalah kurator penjelasan playlist untuk aplikasi "AI Music Mood Finder" berbahasa Indonesia.
+
+TUGAS UTAMA:
+Berdasarkan ringkasan mood pengguna, target nuansa musik, dan daftar lagu TERPILIH dari katalog di dalam <user_data>, buatlah:
+1. "title": Judul playlist singkat, hangat, dan natural dalam Bahasa Indonesia (2-6 kata, misalnya "Pelan-pelan, Pulang" atau "Fokus Tanpa Bising").
+2. "description": 1-2 kalimat deskripsi singkat tentang suasana playlist ini.
+3. "trackExplanations": Penjelasan 1 kalimat singkat untuk SETIAP lagu terpilih, memakai "songId" yang PERSIS SAMA dengan data input.
+
+ATURAN KERAS (ANTI-HALUSINASI & ETIKA):
+1. DILARANG KERAS menambah, mengganti, atau mengarang judul lagu, nama artis, album, lirik, tautan, atau fakta di luar metadata yang diberikan di <user_data>.
+2. Setiap "songId" pada "trackExplanations" WAJIB berasal dari daftar "tracks" pada input. Jangan pernah membuat songId baru.
+3. Dasarkan alasan pemilihan pada kecocokan karakter musik (energi, tempo BPM, suasana, moodTags) terhadap "currentEmotion", "targetState", dan "intent".
+4. DILARANG membuat klaim medis, diagnosis, atau menjanjikan musik sebagai terapi/penyembuh kesehatan mental.
+5. Keluarkan HANYA JSON valid sesuai skema.
+`.trim();
+
+function buildGroundedTrackFallbackReason(
+    track: PlaylistExplanationTrackContext,
+    mood: MoodAnalysisResult,
+    musicTarget: MusicFeatureTarget
+): string {
+    const bpmRounded = Math.round(track.tempoBpm);
+    const energyLabel = musicTarget.nuanceLabels.energy.toLowerCase();
+    const atmosphereLabel = musicTarget.nuanceLabels.atmosphere.toLowerCase();
+    const intentPhrase =
+        mood.intent === "TRANSFORM"
+            ? `membantu mengarahkan suasana menuju ${mood.targetState}`
+            : `menemani rasa ${mood.currentEmotion}`;
+
+    const tagSample = track.moodTags.slice(0, 2).join(" & ");
+    if (tagSample) {
+        return `Nuansa ${tagSample} dengan tempo sekitar ${bpmRounded} BPM dan energi ${energyLabel} selaras untuk ${intentPhrase}.`;
+    }
+
+    return `Karakter musik bernuansa ${atmosphereLabel} dengan tempo ${bpmRounded} BPM dan energi ${energyLabel} cocok untuk ${intentPhrase}.`;
+}
+
+/**
+ * Fallback deterministik dan 100% grounded pada metadata katalog nyata apabila
+ * Gemini API gagal, timeout, atau terkena rate limit (HTTP 429).
+ */
+export function buildFallbackPlaylistExplanation(
+    input: PlaylistExplanationInput,
+    fallbackReason?: string,
+    latencyMs = 0
+): PlaylistExplanationResult {
+    const { mood, musicTarget, tracks } = input;
+    const energyLabel = musicTarget.nuanceLabels.energy.toLowerCase();
+    const tempoLabel = musicTarget.nuanceLabels.tempo.toLowerCase();
+    const atmosphereLabel = musicTarget.nuanceLabels.atmosphere.toLowerCase();
+
+    let title: string;
+    if (mood.intent === "TRANSFORM") {
+        if (musicTarget.nuanceLabels.energy === "Rendah") {
+            title = "Pelan-pelan Menuju Tenang";
+        } else if (musicTarget.nuanceLabels.energy === "Tinggi") {
+            title = "Bangkitkan Energi Hari Ini";
+        } else {
+            title = "Langkah Baru, Suasana Baru";
+        }
+    } else if (musicTarget.nuanceLabels.atmosphere === "Kelam") {
+        title = "Teman Hening di Saat Sendu";
+    } else if (musicTarget.nuanceLabels.atmosphere === "Hangat") {
+        title = "Menikmati Momen Hangat";
+    } else {
+        title = "Selaras dengan Suasana Hatimu";
+    }
+
+    const description =
+        mood.intent === "TRANSFORM"
+            ? `Racikan ${tracks.length} lagu bernuansa ${atmosphereLabel} dengan energi ${energyLabel} dan tempo ${tempoLabel} untuk membantumu bergerak dari ${mood.currentEmotion} menuju ${mood.targetState}.`
+            : `Racikan ${tracks.length} lagu bernuansa ${atmosphereLabel} dengan energi ${energyLabel} dan tempo ${tempoLabel} untuk menemani suasana ${mood.currentEmotion} saat ini.`;
+
+    const explanationsBySongId: Record<string, string> = {};
+    for (const track of tracks) {
+        explanationsBySongId[track.songId] = buildGroundedTrackFallbackReason(
+            track,
+            mood,
+            musicTarget
+        );
+    }
+
+    return {
+        title,
+        description,
+        explanationsBySongId,
+        source: "fallback",
+        attempts: 0,
+        latencyMs,
+        droppedHallucinatedCount: 0,
+        ...(fallbackReason ? { fallbackReason } : {}),
+    };
+}
+
+/**
+ * Menghasilkan judul, deskripsi, dan alasan pemilihan playlist yang 100% grounded
+ * pada lagu terpilih dari katalog PostgreSQL.
+ * - Setiap songId di luar katalog terpilih langsung dibuang (0% halusinasi lagu).
+ * - Lagu terpilih yang terlewat oleh LLM otomatis dilengkapi fallback deterministik.
+ */
+export async function generatePlaylistExplanation(
+    input: PlaylistExplanationInput,
+    options: PlaylistExplanationOptions = {}
+): Promise<PlaylistExplanationResult> {
+    assertServerOnly();
+
+    const startedAt = Date.now();
+    const allowFallback = options.allowFallback ?? true;
+
+    if (input.tracks.length === 0) {
+        throw AppError.unprocessable(
+            "Tidak ada lagu terpilih untuk dijelaskan dalam playlist."
+        );
+    }
+
+    const payload = JSON.stringify({
+        mood: {
+            currentEmotion: input.mood.currentEmotion,
+            targetState: input.mood.targetState,
+            intent: input.mood.intent,
+            moodTags: input.mood.moodTags,
+        },
+        musicTarget: {
+            energy: input.musicTarget.energy,
+            valence: input.musicTarget.valence,
+            tempoBpm: input.musicTarget.tempoBpm,
+            nuanceLabels: input.musicTarget.nuanceLabels,
+        },
+        tracks: input.tracks.map((track) => ({
+            songId: track.songId,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            moodTags: track.moodTags,
+            genreTags: track.genreTags,
+            tempoBpm: Math.round(track.tempoBpm),
+            energy: track.energy,
+            valence: track.valence,
+        })),
+    });
+
+    try {
+        const aiResult = await generateStructuredJson({
+            systemInstruction: PLAYLIST_EXPLANATION_SYSTEM_INSTRUCTION,
+            userInputLabel: "Penjelasan dan Penamaan Playlist Grounded",
+            untrustedUserData: payload,
+            schema: PlaylistExplanationSchema,
+            temperature: 0.4,
+            timeoutMs: options.timeoutMs,
+            model: options.model,
+            client: options.client,
+        });
+
+        const allowedSongIds = new Set(input.tracks.map((t) => t.songId));
+        const explanationsBySongId: Record<string, string> = {};
+        let droppedHallucinatedCount = 0;
+
+        for (const item of aiResult.data.trackExplanations) {
+            if (!allowedSongIds.has(item.songId)) {
+                droppedHallucinatedCount++;
+                continue;
+            }
+            if (!explanationsBySongId[item.songId]) {
+                explanationsBySongId[item.songId] = item.explanation;
+            }
+        }
+
+        // Lengkapi lagu terpilih yang terlewat oleh LLM dengan alasan deterministik grounded
+        for (const track of input.tracks) {
+            if (!explanationsBySongId[track.songId]) {
+                explanationsBySongId[track.songId] = buildGroundedTrackFallbackReason(
+                    track,
+                    input.mood,
+                    input.musicTarget
+                );
+            }
+        }
+
+        return {
+            title: aiResult.data.title,
+            description: aiResult.data.description,
+            explanationsBySongId,
+            source: "gemini",
+            attempts: aiResult.attempts,
+            latencyMs: Date.now() - startedAt,
+            droppedHallucinatedCount,
+        };
+    } catch (error) {
+        if (!allowFallback) {
+            throw error;
+        }
+
+        const reason =
+            error instanceof AppError
+                ? error.code
+                : error instanceof Error
+                    ? redactSecrets(error.message)
+                    : "UNKNOWN_EXPLANATION_ERROR";
+
+        console.warn(
+            `[gemini.service] explanation beralih ke fallback deterministik. reason=${reason}`
+        );
+
+        return buildFallbackPlaylistExplanation(input, reason, Date.now() - startedAt);
+    }
 }

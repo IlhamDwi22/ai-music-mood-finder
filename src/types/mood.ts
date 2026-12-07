@@ -1,4 +1,6 @@
 export type MoodIntent = "ACCOMPANY" | "TRANSFORM";
+export type PlaylistIntent = MoodIntent;
+export type GenerateStatus = "idle" | "processing" | "safety" | "error";
 
 export type EnergyLevelLabel = "Rendah" | "Sedang" | "Tinggi";
 export type TempoLevelLabel = "Pelan" | "Sedang" | "Cepat";
@@ -30,6 +32,23 @@ export interface MoodAnalysisResult {
 }
 
 /**
+ * Bentuk mood untuk komponen UI (kompatibel penuh dengan MoodAnalysisResult maupun mock).
+ */
+export interface MoodAnalysis {
+    schemaVersion?: "1.0";
+    currentEmotion: string;
+    targetState: string;
+    intent: PlaylistIntent;
+    valenceCurrent: number;
+    arousalCurrent: number;
+    valenceTarget: number;
+    arousalTarget: number;
+    moodTags: string[];
+    languageNotes?: string | null;
+    riskFlag: boolean;
+}
+
+/**
  * Target fitur musik deterministik (Tahap 2 Pipeline) + label manusiawi untuk panel UI.
  */
 export interface MusicFeatureTarget {
@@ -45,6 +64,18 @@ export interface MusicFeatureTarget {
 }
 
 /**
+ * View-model panel "Nuansa Musik Pilihan" di Layar 3.
+ */
+export interface MusicNuance {
+    energyLabel: string;
+    tempoLabel: string;
+    moodLabel: string;
+    energyValue: number;
+    valenceValue: number;
+    tempoBpm: number;
+}
+
+/**
  * Pesan keselamatan non-medis untuk FR-13 apabila riskFlag === true.
  */
 export interface SafetyNoticePayload {
@@ -55,7 +86,15 @@ export interface SafetyNoticePayload {
 }
 
 /**
- * Item lagu dalam playlist hasil racikan (terjamin berasal dari katalog READY).
+ * Respons endpoint POST /api/mood/analyze (data payload di dalam ApiSuccessResponse).
+ */
+export interface MoodAnalyzeData {
+    analysis: MoodAnalysisResult;
+    safetyNotice: SafetyNoticePayload | null;
+}
+
+/**
+ * Item lagu dalam playlist hasil racikan dari backend (terjamin berasal dari katalog READY).
  */
 export interface PlaylistTrackDTO {
     position: number;
@@ -71,7 +110,23 @@ export interface PlaylistTrackDTO {
 }
 
 /**
- * Respons utama untuk Layar 3 — Hasil Playlist.
+ * View-model item lagu di komponen Frontend (TrackList & Music Player).
+ */
+export interface PlaylistTrack {
+    id: string;
+    position: number;
+    title: string;
+    artist: string;
+    album?: string | null;
+    durationSeconds?: number | null;
+    explanation?: string | null;
+    youtubeVideoId: string;
+    youtubeUrl: string;
+    attribution?: string | null;
+}
+
+/**
+ * Respons utama backend untuk Layar 3 — Hasil Playlist.
  */
 export interface GeneratedPlaylistDTO {
     playlistId: string;
@@ -81,5 +136,30 @@ export interface GeneratedPlaylistDTO {
     mood: MoodAnalysisResult;
     musicTarget: MusicFeatureTarget;
     tracks: PlaylistTrackDTO[];
+    safetyNotice?: SafetyNoticePayload | null;
     createdAt: string;
+}
+
+/**
+ * View-model playlist di halaman Layar 3 (/playlist/[id]).
+ */
+export interface PlaylistResult {
+    id: string;
+    moodSessionId?: string;
+    title: string;
+    description?: string | null;
+    mood: MoodAnalysis;
+    nuance: MusicNuance;
+    tracks: PlaylistTrack[];
+    createdAt: string;
+}
+
+/**
+ * Ringkasan respons generate playlist untuk flow Layar 1 -> Layar 2 -> Layar 3.
+ */
+export interface GenerateResponse {
+    playlistId: string;
+    riskFlag: boolean;
+    safetyNotice?: SafetyNoticePayload | null;
+    moodAnalysis?: MoodAnalysisResult | null;
 }
