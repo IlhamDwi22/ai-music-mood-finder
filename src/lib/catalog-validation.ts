@@ -136,52 +136,60 @@ export const RawCatalogRowSchema = z.object({
     title: z.string().trim().min(1, { error: "Judul lagu wajib diisi" }),
     artist: z.string().trim().min(1, { error: "Nama artis wajib diisi" }),
     album: z.string().trim().optional().nullable(),
-    durationSeconds: z.unknown().transform(roundDurationSeconds),
-    releaseYear: z.unknown().transform(extractReleaseYear),
+    durationSeconds: z.unknown().optional().transform(roundDurationSeconds),
+    releaseYear: z.unknown().optional().transform(extractReleaseYear),
 
     // Fitur audio terverifikasi (nullable, tidak pernah difabrikasi)
     energy: z
         .unknown()
+        .optional()
         .transform(parseNullableNumber)
         .refine((v) => v === null || (v >= 0 && v <= 1), {
             error: "energy harus di rentang 0..1",
         }),
     valence: z
         .unknown()
+        .optional()
         .transform(parseNullableNumber)
         .refine((v) => v === null || (v >= 0 && v <= 1), {
             error: "valence harus di rentang 0..1",
         }),
     tempoBpm: z
         .unknown()
+        .optional()
         .transform(parseNullableNumber)
         .refine((v) => v === null || (v > 0 && v <= 300), {
             error: "tempoBpm harus bernilai positif (1..300)",
         }),
     acousticness: z
         .unknown()
+        .optional()
         .transform(parseNullableNumber)
         .refine((v) => v === null || (v >= 0 && v <= 1), {
             error: "acousticness harus di rentang 0..1",
         }),
 
-    moodTags: z.unknown().transform(normalizeTagArray),
-    genreTags: z.unknown().transform(normalizeTagArray),
+    moodTags: z.unknown().optional().transform(normalizeTagArray),
+    genreTags: z.unknown().optional().transform(normalizeTagArray),
     language: z.string().trim().min(1).optional().nullable(),
 
     // Data YouTube
-    youtubeVideoId: z.unknown().transform(extractYoutubeVideoId),
+    youtubeVideoId: z.unknown().optional().transform(extractYoutubeVideoId),
     youtubeUrl: z.string().trim().url().optional().nullable().or(z.literal("")),
-    youtubeVerified: z.unknown().transform(parseBooleanStrict),
+    youtubeVerified: z.unknown().optional().transform(parseBooleanStrict),
 
     // Provenance, lisensi, dan metode fitur
-    sourceName: z.string().trim().min(1, { error: "sourceName wajib ada demi provenance" }),
+    sourceName: z
+        .string()
+        .trim()
+        .min(1, { error: "sourceName wajib ada demi provenance" }),
     sourceUrl: z.string().trim().optional().nullable(),
     sourceLicense: z.string().trim().optional().nullable(),
     attribution: z.string().trim().optional().nullable(),
     featureMethod: z.string().trim().optional().nullable(),
     featureConfidence: z
         .unknown()
+        .optional()
         .transform(parseNullableNumber)
         .refine((v) => v === null || (v >= 0 && v <= 1), {
             error: "featureConfidence harus di rentang 0..1",
