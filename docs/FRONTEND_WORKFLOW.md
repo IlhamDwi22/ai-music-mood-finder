@@ -64,10 +64,10 @@ Seluruh komponen wajib menggunakan token Tailwind v4 yang sudah terdaftar di `sr
 ### 1. Anggota 1 — Flow Layar 1–2 & Integrasi Mood Input (`src/components/mood-input/` & `src/components/home/HomeWorkspace.tsx`)
 - [x] Form input cerita mood (`MoodInput.tsx`) batas 500 karakter, live counter (`0 / 500`), validasi tombol, catatan privasi (*"Ceritamu tetap milikmu."*), dan CTA **"Temukan musikku"**.
 - [x] Template pengisi cepat (`QuickMoodTemplates.tsx`) dan layout Hero + Cara Kerja + FAQ di `/`.
-- [ ] Membuat tampilan state **Meracik playlist (Layar 2)** dengan tahapan proses yang jelas.
-- [ ] Membuat komponen **Safety Notice (`FR-13`)** apabila `riskFlag = true` (pesan empatik non-medis + saran dukungan profesional).
-- [ ] Membuat **Error + Retry state (`FR-14`)** saat API gagal/timeout.
-- [ ] Menghubungkan `handleSubmit()` di `HomeWorkspace.tsx` ke `POST /api/playlist/generate` (pakai mock sebelum API siap), lalu redirect ke `/playlist/[id]`.
+- [x] Membuat tampilan state **Meracik playlist (Layar 2)** dengan tahapan proses yang jelas.
+- [x] Membuat komponen **Safety Notice (`FR-13`)** apabila `riskFlag = true` (pesan empatik non-medis + saran dukungan profesional).
+- [x] Membuat **Error + Retry state (`FR-14`)** saat API gagal/timeout.
+- [x] Menghubungkan `handleSubmit()` di `HomeWorkspace.tsx` ke `POST /api/playlist/generate` (pakai mock sebelum API siap), lalu redirect ke `/playlist/[id]`.
 
 ### 2. Anggota 2 — Hasil Playlist & Panel Mood (`src/components/playlist/` & `src/app/playlist/[id]/page.tsx`)
 - [ ] Membuat header playlist (judul, deskripsi singkat, tag mood).

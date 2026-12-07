@@ -1,4 +1,5 @@
 export type PlaylistIntent = "ACCOMPANY" | "TRANSFORM";
+export type GenerateStatus = "idle" | "processing" | "safety" | "error";
 
 export interface MoodAnalysis {
     currentEmotion: string;
@@ -42,4 +43,9 @@ export interface PlaylistResult {
     nuance: MusicNuance;
     tracks: PlaylistTrack[];
     createdAt: string;
+}
+
+export interface GenerateResponse {
+  playlistId: string;
+  riskFlag: boolean;
 }

@@ -5,7 +5,6 @@ interface ErrorRetryStateProps {
   onRewrite: () => void;
 }
 
-/** FR-14: pesan ramah + tombol "Coba lagi" saat API gagal atau timeout. */
 export function ErrorRetryState({ onRetry, onRewrite }: ErrorRetryStateProps) {
   return (
     <section

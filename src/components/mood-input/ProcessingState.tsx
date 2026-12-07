@@ -32,7 +32,6 @@ function Shape({ index, active, done }: { index: number; active: boolean; done: 
 export function ProcessingState() {
   const [current, setCurrent] = useState(0);
 
-  // Berhenti di tahap terakhir; tidak pura-pura selesai sebelum API menjawab.
   useEffect(() => {
     if (current >= STAGES.length - 1) return;
     const t = setTimeout(() => setCurrent((c) => c + 1), STEP_MS);

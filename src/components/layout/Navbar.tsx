@@ -82,7 +82,6 @@ function NavControls({
     setActiveHash(getHashFromHref(href));
     setMobileOpen(false);
 
-    // Kunci observer sebentar agar tidak berkedip saat smooth scroll berjalan
     isClickScrollingRef.current = true;
     if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
     lockTimerRef.current = setTimeout(() => {
