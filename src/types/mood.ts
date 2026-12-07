@@ -141,6 +141,29 @@ export interface GeneratedPlaylistDTO {
 }
 
 /**
+ * Response POST /api/playlist/generate & GET /api/playlist/[id].
+ * Field playlistId/riskFlag berada di root JSON sesuai kontrak docs/API_CONTRACTS.md.
+ */
+export interface GeneratedPlaylistResponseDTO extends GeneratedPlaylistDTO {
+    riskFlag: boolean;
+    safetyNotice: SafetyNoticePayload | null;
+}
+
+/**
+ * Respons guardrail keselamatan (FR-13): tidak membuat record playlist/lagu saat distres berat.
+ */
+export interface PlaylistSafetyResponseDTO {
+    playlistId: null;
+    riskFlag: true;
+    mood: MoodAnalysisResult;
+    safetyNotice: SafetyNoticePayload;
+}
+
+export type PlaylistGenerationResponseDTO =
+    | GeneratedPlaylistResponseDTO
+    | PlaylistSafetyResponseDTO;
+
+/**
  * View-model playlist di halaman Layar 3 (/playlist/[id]).
  */
 export interface PlaylistResult {
@@ -158,7 +181,7 @@ export interface PlaylistResult {
  * Ringkasan respons generate playlist untuk flow Layar 1 -> Layar 2 -> Layar 3.
  */
 export interface GenerateResponse {
-    playlistId: string;
+    playlistId: string | null;
     riskFlag: boolean;
     safetyNotice?: SafetyNoticePayload | null;
     moodAnalysis?: MoodAnalysisResult | null;

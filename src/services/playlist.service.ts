@@ -1,206 +1,172 @@
-import { z } from "zod";
-import { AppError } from "@/lib/errors";
-import {
-    MoodAnalysisSchema,
-    SAFETY_NOTICE_FR13,
-    hasSevereDistressSignal,
-} from "@/lib/mood-analysis-schema";
-import { MoodTextSchema } from "@/lib/mood-input-validation";
 import { prisma as defaultPrisma } from "@/lib/prisma";
-import {
-    generatePlaylistExplanation,
-    type GeminiClientLike,
-} from "@/services/gemini.service";
+import { AppError } from "@/lib/errors";
+import { EligibleSongSchema, type EligibleSong } from "@/lib/catalog-validation";
+import { buildEligibleSongWhere } from "@/services/catalog.service";
+import { MOOD_ANALYSIS_SCHEMA_VERSION, MoodAnalysisSchema, SAFETY_NOTICE_FR13 } from "@/lib/mood-analysis-schema";
+import { parseMoodInput } from "@/lib/mood-input-validation";
+import { APP_CONFIG } from "@/config/app.config";
+import { generatePlaylistExplanation } from "@/services/gemini.service";
+import { analyzeMood, type AnalyzeMoodOutput } from "@/services/mood.service";
 import { mapMoodToMusicTarget } from "@/services/mapping.service";
-import { analyzeMood } from "@/services/mood.service";
-import { rankPlaylistCandidates } from "@/services/ranking.service";
 import { retrieveSimilarSongs } from "@/services/retrieval.service";
-import type {
-    GeneratedPlaylistDTO,
-    MoodAnalysisResult,
-    PlaylistTrackDTO,
-    SafetyNoticePayload,
-} from "@/types/mood";
+import { rankPlaylistCandidates } from "@/services/ranking.service";
+import type { GeneratedPlaylistResponseDTO, PlaylistGenerationResponseDTO } from "@/types/mood";
 
-const UUID_RE =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type PlaylistDatabase = typeof defaultPrisma;
 
-export const GeneratePlaylistRequestSchema = z.object({
-    text: MoodTextSchema,
-    moodAnalysis: MoodAnalysisSchema.optional(),
-    playlistSize: z.number().int().min(1).max(20).optional(),
-    language: z.string().trim().min(1).max(30).optional(),
-    excludeSongIds: z.array(z.string().uuid()).max(50).optional(),
-});
-
-export type ValidatedGeneratePlaylistRequest = z.infer<
-    typeof GeneratePlaylistRequestSchema
->;
-
-export interface PlaylistTransactionClient {
-    moodSession: Pick<typeof defaultPrisma.moodSession, "create">;
-    playlist: Pick<typeof defaultPrisma.playlist, "create">;
-    playlistItem: Pick<typeof defaultPrisma.playlistItem, "createMany">;
+export interface PlaylistServiceDependencies {
+    db?: PlaylistDatabase;
+    analyzeMood?: typeof analyzeMood;
+    retrieveSongs?: typeof retrieveSimilarSongs;
+    explainPlaylist?: typeof generatePlaylistExplanation;
+}
+function toTrack(song: EligibleSong, position: number, explanation: string) {
+    return {
+        position,
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        album: song.album ?? null,
+        durationSeconds: song.durationSeconds ?? null,
+        youtubeVideoId: song.youtubeVideoId,
+        youtubeUrl: song.youtubeUrl,
+        explanation,
+        attribution: song.attribution ?? null,
+    };
 }
 
-export interface PlaylistDbClient {
-    song: typeof defaultPrisma.song;
-    playlist: Pick<typeof defaultPrisma.playlist, "findUnique">;
-    $transaction: <T>(fn: (tx: PlaylistTransactionClient) => Promise<T>) => Promise<T>;
+function toSafetyResponse(moodResult: AnalyzeMoodOutput): PlaylistGenerationResponseDTO {
+    return {
+        playlistId: null,
+        riskFlag: true,
+        mood: moodResult.analysis,
+        safetyNotice: moodResult.safetyNotice ?? SAFETY_NOTICE_FR13,
+    };
 }
 
-export interface GeneratePlaylistMeta {
-    moodSource: "gemini" | "fallback" | "safety_guardrail" | "pre_analyzed";
-    explanationSource: "gemini" | "fallback";
-    explanationFallbackReason?: string;
-    droppedHallucinatedCount: number;
-    totalEvaluatedSongs: number;
-    candidateCount: number;
-    selectedCount: number;
-    hasShortfall: boolean;
-    latencyMs: number;
+function hasConsistentVerifiedYoutubeUrl(song: EligibleSong): boolean {
+    try {
+        const url = new URL(song.youtubeUrl);
+        if (url.protocol !== "https:") return false;
+
+        const host = url.hostname.toLowerCase();
+        let videoId: string | null = null;
+        if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)) {
+            videoId = url.searchParams.get("v");
+            if (!videoId) {
+                const segments = url.pathname.split("/").filter(Boolean);
+                if (["embed", "shorts", "live"].includes(segments[0] ?? "")) {
+                    videoId = segments[1] ?? null;
+                }
+            }
+        } else if (host === "youtu.be") {
+            videoId = url.pathname.split("/").filter(Boolean)[0] ?? null;
+        } else if (["youtube-nocookie.com", "www.youtube-nocookie.com"].includes(host)) {
+            const segments = url.pathname.split("/").filter(Boolean);
+            if (segments[0] === "embed") videoId = segments[1] ?? null;
+        }
+
+        return videoId === song.youtubeVideoId;
+    } catch {
+        return false;
+    }
 }
 
-export interface GeneratePlaylistOutput {
-    playlist: GeneratedPlaylistDTO;
-    meta: GeneratePlaylistMeta;
+function requireEligibleSelectedSongs(songs: EligibleSong[]): EligibleSong[] {
+    return songs.map((song) => {
+        const result = EligibleSongSchema.safeParse(song);
+        if (!result.success) {
+            throw AppError.unprocessable("Katalog lagu belum memiliki cukup data playback yang terverifikasi.");
+        }
+        if (!hasConsistentVerifiedYoutubeUrl(result.data)) {
+            throw AppError.unprocessable("Metadata YouTube katalog belum cocok dengan ID playback terverifikasi.");
+        }
+        return result.data;
+    });
 }
 
-export interface GeneratePlaylistOptions {
-    geminiClient?: GeminiClientLike;
-    allowMoodFallback?: boolean;
-    allowExplanationFallback?: boolean;
-    timeoutMs?: number;
-    topK?: number;
-    maxSongsPerArtist?: number;
-}
-
-export function isValidPlaylistId(id: string): boolean {
-    return UUID_RE.test(id.trim());
-}
-
-/**
- * Orkestrasi end-to-end Fitur 5:
- * 1. Validasi input & resolusi analisis mood (atau pakai moodAnalysis tervalidasi dari Layar 2)
- * 2. Pemetaan deterministik mood -> target fitur audio
- * 3. Retrieval lagu READY dari PostgreSQL & ranking dengan batas diversitas artis
- * 4. Penjelasan playlist & per-lagu grounded via Gemini (dengan fallback deterministik)
- * 5. Persistensi transaksional atomik (MoodSession, Playlist, PlaylistItem) TANPA raw text
- */
 export async function generatePlaylist(
-    rawInput: unknown,
-    options: GeneratePlaylistOptions = {},
-    db: PlaylistDbClient = defaultPrisma
-): Promise<GeneratePlaylistOutput> {
-    const startedAt = Date.now();
-    const validated = GeneratePlaylistRequestSchema.parse(rawInput);
+    input: unknown,
+    dependencies: PlaylistServiceDependencies = {},
+): Promise<PlaylistGenerationResponseDTO> {
+    const { text } = parseMoodInput(input);
+    const db = dependencies.db ?? defaultPrisma;
+    const analyze = dependencies.analyzeMood ?? analyzeMood;
+    const retrieve = dependencies.retrieveSongs ?? retrieveSimilarSongs;
+    const explain = dependencies.explainPlaylist ?? generatePlaylistExplanation;
 
-    // Tahap 1: Analisis mood + penegakan guardrail keselamatan FR-13
-    let mood: MoodAnalysisResult;
-    let safetyNotice: SafetyNoticePayload | null;
-    let moodSource: GeneratePlaylistMeta["moodSource"];
-
-    if (validated.moodAnalysis) {
-        const deterministicDistress = hasSevereDistressSignal(validated.text);
-        const enforcedRiskFlag =
-            validated.moodAnalysis.riskFlag || deterministicDistress;
-
-        mood = {
-            ...validated.moodAnalysis,
-            riskFlag: enforcedRiskFlag,
-        };
-        safetyNotice = enforcedRiskFlag ? SAFETY_NOTICE_FR13 : null;
-        moodSource = deterministicDistress && !validated.moodAnalysis.riskFlag
-            ? "safety_guardrail"
-            : "pre_analyzed";
-    } else {
-        const moodOutput = await analyzeMood(validated.text, {
-            geminiClient: options.geminiClient,
-            allowFallback: options.allowMoodFallback ?? true,
-            timeoutMs: options.timeoutMs,
-        });
-        mood = moodOutput.analysis;
-        safetyNotice = moodOutput.safetyNotice;
-        moodSource = moodOutput.meta.source;
+    const moodResult = await analyze(text);
+    if (moodResult.analysis.riskFlag) {
+        return toSafetyResponse(moodResult);
     }
 
-    // Tahap 2: Pemetaan deterministik target mood -> fitur musik
     const musicTarget = mapMoodToMusicTarget({
-        valenceTarget: mood.valenceTarget,
-        arousalTarget: mood.arousalTarget,
-        intent: mood.intent,
+        valenceTarget: moodResult.analysis.valenceTarget,
+        arousalTarget: moodResult.analysis.arousalTarget,
+        intent: moodResult.analysis.intent,
     });
-
-    // Tahap 3 & 4: Retrieval kandidat READY dari PostgreSQL & ranking diversitas artis
-    const retrieval = await retrieveSimilarSongs(
-        musicTarget,
-        {
-            topK: options.topK,
-            language: validated.language,
-            excludeSongIds: validated.excludeSongIds,
-        },
-        db
-    );
-
+    const retrieval = await retrieve(musicTarget, {}, db);
     const ranked = rankPlaylistCandidates(retrieval.candidates, {
-        playlistSize: validated.playlistSize,
-        maxSongsPerArtist: options.maxSongsPerArtist,
+        playlistSize: APP_CONFIG.playlistTargetSize,
+        maxSongsPerArtist: APP_CONFIG.maxTracksPerArtist,
     });
 
     if (ranked.selectedTracks.length === 0) {
-        throw AppError.unprocessable(
-            "Belum ada lagu siap putar (READY) di katalog yang dapat diracik menjadi playlist saat ini."
-        );
+        throw AppError.unprocessable("Katalog lagu yang memenuhi syarat belum tersedia.");
     }
 
-    // Tahap 5: Penjelasan & penamaan playlist 100% grounded pada lagu terpilih
-    const explanationResult = await generatePlaylistExplanation(
-        {
-            mood,
-            musicTarget,
-            tracks: ranked.selectedTracks.map((item) => ({
-                songId: item.song.id,
-                title: item.song.title,
-                artist: item.song.artist,
-                album: item.song.album ?? null,
-                moodTags: item.song.moodTags,
-                genreTags: item.song.genreTags,
-                energy: item.song.energy,
-                valence: item.song.valence,
-                tempoBpm: item.song.tempoBpm,
-                acousticness: item.song.acousticness,
-            })),
-        },
-        {
-            client: options.geminiClient,
-            allowFallback: options.allowExplanationFallback ?? true,
-            timeoutMs: options.timeoutMs,
-        }
+    const selectedSongs = requireEligibleSelectedSongs(ranked.selectedTracks.map((item) => item.song));
+    const explanationResult = await explain(moodResult.analysis, selectedSongs);
+    // languageNotes is free-form model output and could echo user text; keep it out of storage.
+    const persistedMood = { ...moodResult.analysis, languageNotes: null };
+    const explanationBySongId = new Map(
+        explanationResult.explanation.explanations.map((entry) => [entry.songId, entry.explanation]),
     );
+    // Defend the persistence boundary as well as the Gemini boundary.
+    if (selectedSongs.some((song) => !explanationBySongId.has(song.id))) {
+        throw AppError.internal("Penjelasan playlist tidak lengkap.");
+    }
 
-    // Tahap 6: Persistensi atomik (MoodSession -> Playlist -> PlaylistItem)
-    // PRIVASI: Teks mentah curhatan pengguna TIDAK pernah disimpan ke database.
     const persisted = await db.$transaction(async (tx) => {
+        // Re-check eligibility inside the write transaction to close the gap between retrieval and persist.
+        const verifiedRows = await tx.song.findMany({
+            where: {
+                ...buildEligibleSongWhere(),
+                id: { in: selectedSongs.map((song) => song.id) },
+            } as never,
+        });
+        const verifiedById = new Map<string, EligibleSong>();
+        for (const row of verifiedRows) {
+            const parsed = EligibleSongSchema.safeParse(row);
+            if (parsed.success && hasConsistentVerifiedYoutubeUrl(parsed.data)) {
+                verifiedById.set(parsed.data.id, parsed.data);
+            }
+        }
+        const verifiedSongs = selectedSongs.map((song) => verifiedById.get(song.id));
+        if (verifiedSongs.some((song) => !song)) {
+            throw AppError.unprocessable("Sebagian lagu tidak lagi memenuhi syarat katalog.");
+        }
+
         const moodSession = await tx.moodSession.create({
             data: {
-                currentEmotion: mood.currentEmotion,
-                targetState: mood.targetState,
-                intent: mood.intent,
-                valenceCurrent: mood.valenceCurrent,
-                arousalCurrent: mood.arousalCurrent,
-                valenceTarget: mood.valenceTarget,
-                arousalTarget: mood.arousalTarget,
-                moodTags: mood.moodTags,
-                languageNotes: mood.languageNotes,
-                riskFlag: mood.riskFlag,
+                currentEmotion: moodResult.analysis.currentEmotion,
+                targetState: moodResult.analysis.targetState,
+                intent: moodResult.analysis.intent,
+                valenceCurrent: moodResult.analysis.valenceCurrent,
+                arousalCurrent: moodResult.analysis.arousalCurrent,
+                valenceTarget: moodResult.analysis.valenceTarget,
+                arousalTarget: moodResult.analysis.arousalTarget,
+                moodTags: moodResult.analysis.moodTags,
+                languageNotes: persistedMood.languageNotes,
+                riskFlag: moodResult.analysis.riskFlag,
             },
         });
 
         const playlist = await tx.playlist.create({
             data: {
                 moodSessionId: moodSession.id,
-                title: explanationResult.title,
-                description: explanationResult.description,
+                title: explanationResult.explanation.title,
+                description: explanationResult.explanation.description,
             },
         });
 
@@ -209,130 +175,79 @@ export async function generatePlaylist(
                 playlistId: playlist.id,
                 songId: item.song.id,
                 position: item.position,
-                explanation: explanationResult.explanationsBySongId[item.song.id] ?? null,
+                explanation: explanationBySongId.get(item.song.id)!,
             })),
         });
 
-        return {
-            moodSessionId: moodSession.id,
-            playlistId: playlist.id,
-            createdAt: playlist.createdAt,
-        };
+        return { moodSession, playlist, verifiedSongs: verifiedSongs as EligibleSong[] };
     });
 
-    const tracks: PlaylistTrackDTO[] = ranked.selectedTracks.map((item) => ({
-        position: item.position,
-        songId: item.song.id,
-        title: item.song.title,
-        artist: item.song.artist,
-        album: item.song.album ?? null,
-        durationSeconds: item.song.durationSeconds ?? null,
-        youtubeVideoId: item.song.youtubeVideoId,
-        youtubeUrl: item.song.youtubeUrl,
-        explanation: explanationResult.explanationsBySongId[item.song.id] ?? "",
-        attribution: item.song.attribution ?? null,
-    }));
-
-    const playlistDto: GeneratedPlaylistDTO = {
-        playlistId: persisted.playlistId,
-        moodSessionId: persisted.moodSessionId,
-        title: explanationResult.title,
-        description: explanationResult.description,
-        mood,
+    const response: GeneratedPlaylistResponseDTO = {
+        playlistId: persisted.playlist.id,
+        moodSessionId: persisted.moodSession.id,
+        title: explanationResult.explanation.title,
+        description: explanationResult.explanation.description,
+        mood: persistedMood,
         musicTarget,
-        tracks,
-        safetyNotice,
-        createdAt: persisted.createdAt.toISOString(),
+        tracks: persisted.verifiedSongs.map((song, index) =>
+            toTrack(song, ranked.selectedTracks[index].position, explanationBySongId.get(song.id)!),
+        ),
+        createdAt: persisted.playlist.createdAt.toISOString(),
+        riskFlag: false,
+        safetyNotice: null,
     };
-
-    return {
-        playlist: playlistDto,
-        meta: {
-            moodSource,
-            explanationSource: explanationResult.source,
-            ...(explanationResult.fallbackReason
-                ? { explanationFallbackReason: explanationResult.fallbackReason }
-                : {}),
-            droppedHallucinatedCount: explanationResult.droppedHallucinatedCount,
-            totalEvaluatedSongs: retrieval.totalEvaluated,
-            candidateCount: retrieval.candidates.length,
-            selectedCount: tracks.length,
-            hasShortfall: ranked.hasShortfall,
-            latencyMs: Date.now() - startedAt,
-        },
-    };
+    return response;
 }
 
-/**
- * Mengambil detail playlist tersimpan beserta mood session, nuansa musik target,
- * dan daftar lagu terurut berdasarkan posisi.
- */
 export async function getPlaylistById(
     id: string,
-    db: Pick<PlaylistDbClient, "playlist"> = defaultPrisma
-): Promise<GeneratedPlaylistDTO | null> {
-    const normalizedId = id.trim();
-    if (!isValidPlaylistId(normalizedId)) {
-        return null;
-    }
-
-    const record = await db.playlist.findUnique({
-        where: { id: normalizedId },
+    db: PlaylistDatabase = defaultPrisma,
+): Promise<GeneratedPlaylistResponseDTO> {
+    const playlist = await db.playlist.findUnique({
+        where: { id },
         include: {
             moodSession: true,
-            items: {
-                orderBy: { position: "asc" },
-                include: { song: true },
-            },
+            items: { orderBy: { position: "asc" }, include: { song: true } },
         },
     });
 
-    if (!record) {
-        return null;
-    }
+    if (!playlist) throw AppError.notFound("Playlist tidak ditemukan.");
 
-    const mood: MoodAnalysisResult = {
-        schemaVersion: "1.0",
-        currentEmotion: record.moodSession.currentEmotion,
-        targetState: record.moodSession.targetState,
-        intent: record.moodSession.intent,
-        valenceCurrent: record.moodSession.valenceCurrent,
-        arousalCurrent: record.moodSession.arousalCurrent,
-        valenceTarget: record.moodSession.valenceTarget,
-        arousalTarget: record.moodSession.arousalTarget,
-        moodTags: record.moodSession.moodTags,
-        languageNotes: record.moodSession.languageNotes,
-        riskFlag: record.moodSession.riskFlag,
-    };
-
-    const musicTarget = mapMoodToMusicTarget({
-        valenceTarget: mood.valenceTarget,
-        arousalTarget: mood.arousalTarget,
-        intent: mood.intent,
+    const mood = MoodAnalysisSchema.parse({
+        schemaVersion: MOOD_ANALYSIS_SCHEMA_VERSION,
+        currentEmotion: playlist.moodSession.currentEmotion,
+        targetState: playlist.moodSession.targetState,
+        intent: playlist.moodSession.intent,
+        valenceCurrent: playlist.moodSession.valenceCurrent,
+        arousalCurrent: playlist.moodSession.arousalCurrent,
+        valenceTarget: playlist.moodSession.valenceTarget,
+        arousalTarget: playlist.moodSession.arousalTarget,
+        moodTags: playlist.moodSession.moodTags,
+        languageNotes: playlist.moodSession.languageNotes,
+        riskFlag: playlist.moodSession.riskFlag,
+    });
+    const tracks = playlist.items.map((item) => {
+        const eligible = EligibleSongSchema.safeParse(item.song);
+        if (!eligible.success || !hasConsistentVerifiedYoutubeUrl(eligible.data)) {
+            throw AppError.unprocessable("Sebagian lagu playlist tidak lagi memenuhi syarat playback.");
+        }
+        return toTrack(eligible.data, item.position, item.explanation ?? "Dipilih karena fitur audio katalog mendekati target musik playlist.");
     });
 
-    const tracks: PlaylistTrackDTO[] = record.items.map((item) => ({
-        position: item.position,
-        songId: item.song.id,
-        title: item.song.title,
-        artist: item.song.artist,
-        album: item.song.album,
-        durationSeconds: item.song.durationSeconds,
-        youtubeVideoId: item.song.youtubeVideoId ?? "",
-        youtubeUrl: item.song.youtubeUrl ?? "",
-        explanation: item.explanation ?? "",
-        attribution: item.song.attribution,
-    }));
-
     return {
-        playlistId: record.id,
-        moodSessionId: record.moodSessionId,
-        title: record.title,
-        description: record.description ?? "",
+        playlistId: playlist.id,
+        moodSessionId: playlist.moodSessionId,
+        title: playlist.title,
+        description: playlist.description ?? "",
         mood,
-        musicTarget,
+        musicTarget: mapMoodToMusicTarget({
+            valenceTarget: mood.valenceTarget,
+            arousalTarget: mood.arousalTarget,
+            intent: mood.intent,
+        }),
         tracks,
+        createdAt: playlist.createdAt.toISOString(),
+        riskFlag: mood.riskFlag,
         safetyNotice: mood.riskFlag ? SAFETY_NOTICE_FR13 : null,
-        createdAt: record.createdAt.toISOString(),
     };
 }

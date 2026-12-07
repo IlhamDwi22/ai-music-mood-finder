@@ -129,5 +129,36 @@ describe("Playlist Mapper & Backend-Frontend Contract Sync", () => {
       expect(genWrapped.data.riskFlag).toBe(true);
       expect(genWrapped.data.safetyNotice?.triggered).toBe(true);
     }
+
+    // Kontrak root JSON PlaylistSafetyResponseDTO (playlistId: null, riskFlag: true)
+    const safetyOnly = unwrapGeneratePlaylistResponse({
+      playlistId: null,
+      riskFlag: true,
+      mood: {
+        schemaVersion: "1.0",
+        currentEmotion: "berat",
+        targetState: "dukungan",
+        intent: "TRANSFORM",
+        valenceCurrent: -0.9,
+        arousalCurrent: 0.2,
+        valenceTarget: 0.1,
+        arousalTarget: -0.5,
+        moodTags: ["dukungan", "tenang"],
+        languageNotes: null,
+        riskFlag: true,
+      },
+      safetyNotice: {
+        triggered: true,
+        title: "Kamu tidak sendirian",
+        message: "Pesan empatik",
+        supportNote: "Hubungi dukungan profesional",
+      },
+    });
+    expect(safetyOnly.ok).toBe(true);
+    if (safetyOnly.ok) {
+      expect(safetyOnly.data.playlistId).toBeNull();
+      expect(safetyOnly.data.riskFlag).toBe(true);
+      expect(safetyOnly.data.safetyNotice?.triggered).toBe(true);
+    }
   });
 });

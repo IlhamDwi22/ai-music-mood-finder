@@ -4,12 +4,14 @@ import type { SafetyNoticePayload } from "@/types/mood";
 
 interface SafetyNoticeProps {
   notice?: SafetyNoticePayload | null;
+  canContinue?: boolean;
   onContinue: () => void;
   onRewrite: () => void;
 }
 
 export function SafetyNotice({
   notice = null,
+  canContinue = true,
   onContinue,
   onRewrite,
 }: SafetyNoticeProps) {
@@ -38,13 +40,15 @@ export function SafetyNotice({
       </p>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <button
-          type="button"
-          onClick={onContinue}
-          className="rounded-full bg-brand-blue px-6 py-3 font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
-        >
-          Lihat playlist
-        </button>
+        {canContinue && (
+          <button
+            type="button"
+            onClick={onContinue}
+            className="rounded-full bg-brand-blue px-6 py-3 font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+          >
+            Lihat playlist
+          </button>
+        )}
         <button
           type="button"
           onClick={onRewrite}

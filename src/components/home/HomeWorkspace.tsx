@@ -52,6 +52,7 @@ export function HomeWorkspace() {
     detectedMood,
     safetyNotice,
     errorMessage,
+    canContinueToPlaylist,
     submit,
     retry,
     reset,
@@ -163,6 +164,7 @@ export function HomeWorkspace() {
               {status === "safety" && (
                 <SafetyNotice
                   notice={safetyNotice}
+                  canContinue={canContinueToPlaylist}
                   onContinue={continueToPlaylist}
                   onRewrite={handleRewrite}
                 />

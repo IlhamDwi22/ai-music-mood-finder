@@ -4,10 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { MoodTextSchema } from "@/lib/mood-input-validation";
-import {
-  unwrapGeneratePlaylistResponse,
-  unwrapMoodAnalyzeResponse,
-} from "@/lib/playlist-mapper";
+import { unwrapGeneratePlaylistResponse } from "@/lib/playlist-mapper";
 import { mockGenerate } from "@/mock/generate-playlist";
 import type {
   GenerateResponse,
@@ -30,49 +27,17 @@ async function safeParseJson(res: Response): Promise<unknown> {
 async function realGenerate(
   text: string,
   signal: AbortSignal,
-  onMoodAnalyzed: (
-    mood: MoodAnalysisResult,
-    safety: SafetyNoticePayload | null,
-  ) => void,
 ): Promise<GenerateResponse> {
-  // Tahap 1: Analisis mood via POST /api/mood/analyze (sudah tersedia di backend)
-  const analyzeRes = await fetch("/api/mood/analyze", {
+  // Panggil langsung POST /api/playlist/generate (menghindari pemanggilan ganda Gemini & rate-limit)
+  const generateRes = await fetch("/api/playlist/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
     signal,
   });
 
-  const analyzeJson = await safeParseJson(analyzeRes);
-  const analyzed = unwrapMoodAnalyzeResponse(analyzeJson);
-
-  if (!analyzeRes.ok || !analyzed.ok) {
-    throw new Error(
-      analyzed.ok
-        ? `Gagal menganalisis mood (HTTP ${analyzeRes.status}).`
-        : analyzed.errorMessage,
-    );
-  }
-
-  onMoodAnalyzed(analyzed.data.analysis, analyzed.data.safetyNotice);
-
-  // Tahap 2: Generate & simpan playlist via POST /api/playlist/generate
-  const generateRes = await fetch("/api/playlist/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      text,
-      moodAnalysis: analyzed.data.analysis,
-    }),
-    signal,
-  });
-
   const generateJson = await safeParseJson(generateRes);
-  const generated = unwrapGeneratePlaylistResponse(
-    generateJson,
-    analyzed.data.analysis,
-    analyzed.data.safetyNotice,
-  );
+  const generated = unwrapGeneratePlaylistResponse(generateJson);
 
   if (!generateRes.ok || !generated.ok) {
     throw new Error(
@@ -140,6 +105,7 @@ export function useGeneratePlaylist() {
 
       const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
 
+      setPlaylistId(null);
       setDetectedMood(null);
       setSafetyNotice(null);
       setErrorMessage(null);
@@ -148,21 +114,24 @@ export function useGeneratePlaylist() {
       try {
         const data = USE_MOCK
           ? await mockGenerate(text, ctrl.signal)
-          : await realGenerate(text, ctrl.signal, (mood, safety) => {
-              setDetectedMood(mood);
-              setSafetyNotice(safety);
-            });
+          : await realGenerate(text, ctrl.signal);
 
         setPlaylistId(data.playlistId);
+        if (data.moodAnalysis) {
+          setDetectedMood(data.moodAnalysis);
+        }
         if (data.safetyNotice) {
           setSafetyNotice(data.safetyNotice);
         }
 
         if (data.riskFlag) {
           setStatus("safety");
-        } else {
+        } else if (data.playlistId) {
           navigatedAway.current = true;
           router.push(`/playlist/${data.playlistId}`);
+        } else {
+          setErrorMessage("Playlist belum berhasil dibuat. Silakan coba lagi.");
+          setStatus("error");
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -186,6 +155,7 @@ export function useGeneratePlaylist() {
 
   const reset = useCallback(() => {
     controller.current?.abort();
+    setPlaylistId(null);
     setDetectedMood(null);
     setSafetyNotice(null);
     setErrorMessage(null);
@@ -204,6 +174,7 @@ export function useGeneratePlaylist() {
     detectedMood,
     safetyNotice,
     errorMessage,
+    canContinueToPlaylist: Boolean(playlistId),
     submit,
     retry,
     reset,

@@ -116,8 +116,9 @@ export function unwrapMoodAnalyzeResponse(
 }
 
 /**
- * Menormalkan respons POST /api/playlist/generate baik dalam bentuk amplop
- * ApiResponse<GeneratedPlaylistDTO> maupun objek ringkas GenerateResponse.
+ * Menormalkan respons POST /api/playlist/generate baik dalam bentuk root JSON
+ * (PlaylistGenerationResponseDTO: GeneratedPlaylistResponseDTO | PlaylistSafetyResponseDTO)
+ * maupun amplop ApiResponse<GeneratedPlaylistDTO>.
  */
 export function unwrapGeneratePlaylistResponse(
     payload: unknown,
@@ -146,18 +147,41 @@ export function unwrapGeneratePlaylistResponse(
             ? payload.data
             : (payload as ApiResponse<unknown> & Record<string, unknown>);
 
-    if (isRecord(inner) && typeof inner.playlistId === "string" && inner.playlistId.trim()) {
-        const mood = isRecord(inner.mood)
-            ? (inner.mood as unknown as MoodAnalysisResult)
-            : (analyzedMoodFallback ?? null);
-        const riskFlag =
-            typeof inner.riskFlag === "boolean"
-                ? inner.riskFlag
-                : Boolean(mood?.riskFlag);
-        const safetyNotice = isRecord(inner.safetyNotice)
-            ? (inner.safetyNotice as unknown as SafetyNoticePayload)
-            : (analyzedSafetyFallback ?? null);
+    if (!isRecord(inner)) {
+        return {
+            ok: false,
+            errorMessage: extractApiErrorMessage(
+                payload,
+                "Playlist belum berhasil dibuat. Silakan coba lagi."
+            ),
+        };
+    }
 
+    const mood = isRecord(inner.mood)
+        ? (inner.mood as unknown as MoodAnalysisResult)
+        : (analyzedMoodFallback ?? null);
+    const riskFlag =
+        typeof inner.riskFlag === "boolean"
+            ? inner.riskFlag
+            : Boolean(mood?.riskFlag);
+    const safetyNotice = isRecord(inner.safetyNotice)
+        ? (inner.safetyNotice as unknown as SafetyNoticePayload)
+        : (analyzedSafetyFallback ?? null);
+
+    // Kasus guardrail keselamatan (PlaylistSafetyResponseDTO): playlistId === null, riskFlag === true
+    if (riskFlag && inner.playlistId === null) {
+        return {
+            ok: true,
+            data: {
+                playlistId: null,
+                riskFlag: true,
+                safetyNotice,
+                moodAnalysis: mood,
+            },
+        };
+    }
+
+    if (typeof inner.playlistId === "string" && inner.playlistId.trim()) {
         return {
             ok: true,
             data: {
