@@ -41,6 +41,9 @@ export function BottomPlayerBar() {
           >
             <SkipBack className="h-4 w-4" />
           </button>
+
+          {/* TO DO : Play and Pause Button*/}
+          
           <button
             type="button"
             onClick={playNext}

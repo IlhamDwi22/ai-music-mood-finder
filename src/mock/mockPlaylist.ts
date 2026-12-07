@@ -4,7 +4,7 @@ import type { PlaylistResult } from "@/types/mood";
 // Data sementara untuk pengembangan UI.
 // Akan digantikan dengan respons API backend.
 export const mockPlaylist: PlaylistResult = {
-  id: "demo",
+  id: "mock-123",
   title: "Ruang untuk Bernapas",
   description:
     "Kumpulan melodi lembut untuk menemani hari yang melelahkan dan membantumu menemukan ketenangan.",

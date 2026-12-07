@@ -7,7 +7,7 @@ import { MoodPanel } from "@/components/playlist/MoodPanel";
 import { MusicNuancePanel } from "@/components/playlist/MusicNuancePanel";
 import { TrackList } from "@/components/playlist/TrackList";
 import { PlaylistLoading } from "@/components/playlist/PlaylistLoading";
-import { getMockPlaylist } from "@/components/playlist/mockPlaylist";
+import { getMockPlaylist } from "@/mock/mockPlaylist";
 
 interface PlaylistPageProps {
   params: Promise<{ id: string }>;
@@ -18,6 +18,7 @@ async function PlaylistContent({
 }: PlaylistPageProps) {
   const { id } = await params;
 
+  // TO DO: getPlaylistById(id)
   const playlist = getMockPlaylist(id);
 
   if (!playlist) {
