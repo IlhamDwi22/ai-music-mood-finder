@@ -61,15 +61,15 @@ export const mockPlaylist: PlaylistResult = {
     {
       id: "demo-track-3",
       position: 3,
-      title: "Better Together",
-      artist: "Jack Johnson",
-      album: "In Between Dreams",
-      durationSeconds: 207,
+      title: "Shape of You",
+      artist: "Ed Sheeran",
+      album: "÷ (Divide)",
+      durationSeconds: 234,
       explanation:
-        "Nuansa musik yang hangat memberikan kesan nyaman dan membantu membangun suasana positif.",
-      youtubeVideoId: "RfoqELZWcpI",
+        "Beat yang catchy dan perpaduan pop dengan sentuhan tropical house cocok untuk menemani aktivitas agar lebih bersemangat.",
+      youtubeVideoId: "JGwWNGJdvx8",
       youtubeUrl:
-        "https://www.youtube.com/watch?v=RfoqELZWcpI",
+        "https://www.youtube.com/watch?v=JGwWNGJdvx8",
     },
   ],
 

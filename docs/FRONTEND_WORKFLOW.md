@@ -70,17 +70,17 @@ Seluruh komponen wajib menggunakan token Tailwind v4 yang sudah terdaftar di `sr
 - [x] Menghubungkan `handleSubmit()` di `HomeWorkspace.tsx` ke `POST /api/playlist/generate` (pakai mock sebelum API siap), lalu redirect ke `/playlist/[id]`.
 
 ### 2. Anggota 2 — Hasil Playlist & Panel Mood (`src/components/playlist/` & `src/app/playlist/[id]/page.tsx`)
-- [ ] Membuat header playlist (judul, deskripsi singkat, tag mood).
-- [ ] Membuat panel **Mood yang kami tangkap** dan **Nuansa musik pilihan** (energi, tempo, suasana).
-- [ ] Membuat daftar lagu terurut (`position`, judul, artis, album, durasi terformat, dan alasan singkat lagu terpilih) yang memicu `playTrack()` dari `PlayerContext` saat diklik.
-- [ ] Menangani state loading, playlist tidak ditemukan (`404`), dan integrasi ke `GET /api/playlist/[id]`.
+- [x] Membuat header playlist (judul, deskripsi singkat, tag mood).
+- [x] Membuat panel **Mood yang kami tangkap** dan **Nuansa musik pilihan** (energi, tempo, suasana).
+- [x] Membuat daftar lagu terurut (`position`, judul, artis, album, durasi terformat, dan alasan singkat lagu terpilih) yang memicu `playTrack()` dari `PlayerContext` saat diklik.
+- [x] Menangani state loading, playlist tidak ditemukan (`404`), dan integrasi ke `GET /api/playlist/[id]`.
 
 ### 3. Anggota 3 — YouTube Embed Player & QA Responsif (`src/components/music-player/`)
 - [x] `PlayerContext.tsx` dan kerangka `BottomPlayerBar.tsx` (kontrol Previous / Next / Close & auto-hide saat kosong).
-- [ ] Mengintegrasikan **YouTube IFrame Embed** resmi di `BottomPlayerBar.tsx` / komponen player memakai `youtubeVideoId` dari `PlayerContext`.
-- [ ] Menambahkan indikator lagu yang sedang aktif pada pemutar.
-- [ ] Membuat fallback ramah jika video YouTube tidak tersedia atau menonaktifkan embed (pesan + tautan buka langsung di YouTube / lewati ke lagu berikutnya).
-- [ ] Menguji responsivitas seluruh halaman di desktop & mobile (`375px` & `1280px+`) serta aksesibilitas keyboard dasar.
+- [x] Mengintegrasikan **YouTube IFrame Embed** resmi di `BottomPlayerBar.tsx` / komponen player memakai `youtubeVideoId` dari `PlayerContext`.
+- [x] Menambahkan indikator lagu yang sedang aktif pada pemutar.
+- [x] Membuat fallback ramah jika video YouTube tidak tersedia atau menonaktifkan embed (pesan + tautan buka langsung di YouTube / lewati ke lagu berikutnya).
+- [x] Menguji responsivitas seluruh halaman di desktop & mobile (`375px` & `1280px+`) serta aksesibilitas keyboard dasar.
 
 ---
 
