@@ -1,43 +1,43 @@
+
 import { Suspense } from "react";
-import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { PlaylistHeader } from "@/components/playlist/PlaylistHeader";
+import { MoodPanel } from "@/components/playlist/MoodPanel";
+import { MusicNuancePanel } from "@/components/playlist/MusicNuancePanel";
+import { TrackList } from "@/components/playlist/TrackList";
+import { PlaylistLoading } from "@/components/playlist/PlaylistLoading";
+import { getMockPlaylist } from "@/components/playlist/mockPlaylist";
+
+interface PlaylistPageProps {
+  params: Promise<{ id: string }>;
+}
 
 async function PlaylistContent({
   params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+}: PlaylistPageProps) {
   const { id } = await params;
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-brand-blue">
-            Playlist Hasil Racikan
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-bold text-ink sm:text-3xl">
-            Memuat Playlist #{id}
-          </h1>
-        </div>
-        <Link
-          href="/"
-          className="rounded-xl border border-border-subtle bg-card px-4 py-2 text-sm font-medium text-ink hover:bg-surface"
-        >
-          Ceritakan Mood Baru
-        </Link>
-      </div>
+  const playlist = getMockPlaylist(id);
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-2xl border border-border-subtle bg-card p-6 lg:col-span-2">
-          <p className="text-sm text-ink-muted">
-            Placeholder daftar lagu &amp; pemutar YouTube Embed (Layar 3).
-          </p>
+  if (!playlist) {
+    notFound();
+  }
+
+  return (
+    <div className="space-y-8">
+      <PlaylistHeader playlist={playlist} />
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
+          <TrackList tracks={playlist.tracks} />
         </div>
-        <div className="rounded-2xl border border-border-subtle bg-card p-6">
-          <p className="text-sm text-ink-muted">
-            Placeholder panel Mood yang Kami Tangkap &amp; Nuansa Musik.
-          </p>
-        </div>
+
+        <aside className="min-w-0 space-y-6">
+          <MoodPanel mood={playlist.mood} />
+
+          <MusicNuancePanel nuance={playlist.nuance} />
+        </aside>
       </div>
     </div>
   );
@@ -45,19 +45,10 @@ async function PlaylistContent({
 
 export default function PlaylistPage({
   params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+}: PlaylistPageProps) {
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-      <Suspense
-        fallback={
-          /*TO DO: Membuat Animation Loading State */
-          <div className="rounded-2xl border border-border-subtle bg-card p-6 text-sm text-ink-muted">
-            Menyiapkan playlist...
-          </div>
-        }
-      >
+    <div className="mx-auto max-w-5xl px-4 py-8 pb-24 sm:px-6 sm:py-12 sm:pb-24">
+      <Suspense fallback={<PlaylistLoading />}>
         <PlaylistContent params={params} />
       </Suspense>
     </div>
