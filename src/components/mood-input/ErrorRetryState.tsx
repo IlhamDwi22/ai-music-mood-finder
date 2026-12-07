@@ -6,7 +6,7 @@ interface ErrorRetryStateProps {
 }
 
 /** FR-14: pesan ramah + tombol "Coba lagi" saat API gagal atau timeout. */
-export default function ErrorRetryState({ onRetry, onRewrite }: ErrorRetryStateProps) {
+export function ErrorRetryState({ onRetry, onRewrite }: ErrorRetryStateProps) {
   return (
     <section
       role="alert"

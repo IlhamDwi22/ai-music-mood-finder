@@ -1,10 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Sparkles } from "lucide-react";
 import { MoodInput } from "@/components/mood-input/MoodInput";
 import { QuickMoodTemplates } from "@/components/mood-input/QuickMoodTemplates";
+import { ProcessingState } from "@/components/mood-input/ProcessingState";
+import { SafetyNotice } from "@/components/mood-input/SafetyNotice";
+import { ErrorRetryState } from "@/components/mood-input/ErrorRetryState";
+import { useGeneratePlaylist } from "@/components/mood-input/useGeneratePlaylist";
 
 const PROCESS_STEPS = [
   {
@@ -39,6 +43,17 @@ const PROCESS_STEPS = [
 export function HomeWorkspace() {
   const [moodText, setMoodText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const statusRef = useRef<HTMLDivElement | null>(null);
+
+  const { status, submit, retry, reset, continueToPlaylist } =
+    useGeneratePlaylist();
+
+  // Saat masuk state proses / safety / error, bawa panelnya ke tengah layar.
+  useEffect(() => {
+    if (status !== "idle") {
+      statusRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [status]);
 
   function handleSelectTemplate(prompt: string) {
     setMoodText(prompt);
@@ -52,8 +67,23 @@ export function HomeWorkspace() {
   }
 
   function handleSubmit() {
-    // TO DO: integrasi API Backend
+    const text = moodText.trim();
+    if (!text) return;
+    void submit(text);
   }
+
+  // Kembali ke form; teks cerita tetap ada karena MoodInput tidak di-unmount.
+  function handleRewrite() {
+    reset();
+    setTimeout(() => {
+      document
+        .getElementById("mood-input")
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      textareaRef.current?.focus();
+    }, 250);
+  }
+
+  const isIdle = status === "idle";
 
   return (
     <div>
@@ -95,7 +125,8 @@ export function HomeWorkspace() {
             playlist dari katalog nyata yang selaras dengan suasana hatimu.
           </p>
 
-          <div className="mt-8 w-full">
+          {/* Tetap ter-mount (hanya disembunyikan) agar teks tidak hilang */}
+          <div className={`mt-8 w-full ${isIdle ? "" : "hidden"}`}>
             <MoodInput
               value={moodText}
               onChange={(val) => {
@@ -106,10 +137,25 @@ export function HomeWorkspace() {
             />
           </div>
 
+          {/* Layar 2: proses, safety notice (FR-13), error + retry (FR-14) */}
+          {!isIdle && (
+            <div ref={statusRef} className="mt-8 w-full text-left">
+              {status === "processing" && <ProcessingState />}
+              {status === "safety" && (
+                <SafetyNotice
+                  onContinue={continueToPlaylist}
+                  onRewrite={handleRewrite}
+                />
+              )}
+              {status === "error" && (
+                <ErrorRetryState onRetry={retry} onRewrite={handleRewrite} />
+              )}
+            </div>
+          )}
         </motion.div>
       </section>
 
-      <QuickMoodTemplates onSelectTemplate={handleSelectTemplate} />
+      {isIdle && <QuickMoodTemplates onSelectTemplate={handleSelectTemplate} />}
 
       <section
         id="cara-kerja"

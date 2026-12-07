@@ -11,7 +11,7 @@ interface SafetyNoticeProps {
  * FR-13: tampil saat riskFlag = true. Nada empatik, non-medis,
  * tidak mendiagnosis, dan mengarahkan ke dukungan profesional.
  */
-export default function SafetyNotice({ onContinue, onRewrite }: SafetyNoticeProps) {
+export function SafetyNotice({ onContinue, onRewrite }: SafetyNoticeProps) {
   return (
     <section
       role="region"

@@ -29,7 +29,7 @@ function Shape({ index, active, done }: { index: number; active: boolean; done: 
   );
 }
 
-export default function ProcessingState() {
+export function ProcessingState() {
   const [current, setCurrent] = useState(0);
 
   // Berhenti di tahap terakhir; tidak pura-pura selesai sebelum API menjawab.
