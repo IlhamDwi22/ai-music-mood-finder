@@ -204,7 +204,11 @@ async function main() {
                     artist: raw.artist,
                     album: raw.album || null,
                     durationSeconds: raw.durationSeconds ?? raw.duration_seconds ?? raw.duration,
-                    releaseYear: raw.releaseYear ?? raw.release_year ?? raw.releaseDate,
+                    releaseYear:
+                        raw.releaseYear ??
+                        raw.release_year ??
+                        raw.releaseDate ??
+                        raw.release_date,
                     energy: raw.energy,
                     valence: raw.valence,
                     tempoBpm: raw.tempoBpm ?? raw.tempo_bpm ?? raw.tempo,
